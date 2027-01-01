@@ -191,14 +191,10 @@ class MainActivity : AppCompatActivity() {
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         )
 
+        // Keep Android navigation buttons visible. Only the status bar is hidden.
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility =
-            (View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN
+
 
         createInterface()
 
@@ -230,50 +226,31 @@ class MainActivity : AppCompatActivity() {
     // MAIN CAMERA INTERFACE
 
     private fun createInterface() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
-        val root = FrameLayout(this)
-        root.setBackgroundColor(Color.BLACK)
-
-        previewContainer = FrameLayout(this)
-        previewContainer.setBackgroundColor(Color.BLACK)
-
+        previewContainer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         previewView = TextureView(this)
-
-        previewContainer.addView(
-            previewView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
+        previewContainer.addView(previewView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
 
         previewViewerCount = TextView(this).apply {
             text = "LIVE  |  Viewers: --"
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(dp(14), dp(9), dp(14), dp(9))
-
             background = GradientDrawable().apply {
                 setColor(0xDD000000.toInt())
                 cornerRadius = dp(10).toFloat()
             }
-
             visibility = View.GONE
         }
-
-        previewContainer.addView(
-            previewViewerCount,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END
-            ).apply {
-                topMargin = dp(55)
-                rightMargin = dp(10)
-            }
-        )
+        previewContainer.addView(previewViewerCount, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply { topMargin = dp(12); rightMargin = dp(10) })
 
         visualContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -281,207 +258,97 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(3), dp(8), dp(3))
             setBackgroundColor(0x55000000)
         }
-
         waveformView = AudioWaveformView(this)
         spectrumView = AudioSpectrumView(this)
-
-        visualContainer.addView(
-            waveformView,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(30)
-            )
-        )
-
-        visualContainer.addView(
-            spectrumView,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(52)
-            )
-        )
-
-        val visualParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(88),
-            Gravity.BOTTOM
-        ).apply {
-            leftMargin = dp(10)
-            rightMargin = dp(10)
-            bottomMargin = dp(310)
-        }
-
-        previewContainer.addView(
-            visualContainer,
-            visualParams
-        )
+        visualContainer.addView(waveformView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(30)
+        ))
+        visualContainer.addView(spectrumView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+        ))
 
         focusCircle = FocusCircle(this)
-
-        previewContainer.addView(
-            focusCircle,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        // PREVIEW TOUCH: TAP TO FOCUS
-
+        previewContainer.addView(focusCircle, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
         previewView.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_UP) {
-                focusAt(event.x, event.y)
-            }
+            if (event.action == MotionEvent.ACTION_UP) focusAt(event.x, event.y)
             true
         }
+        root.addView(previewContainer, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
 
-        root.addView(
-            previewContainer,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        // TOP BAR
-
-        topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            setBackgroundColor(0x99000000.toInt())
-        }
-
-        val hideButton = Button(this).apply {
-            text = "HIDE"
-            setOnClickListener {
-                setControlsVisible(false)
-            }
-        }
-
-        topBar.addView(hideButton)
-
-        statusText = TextView(this).apply {
-            text = "CAMERA STARTING..."
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding(dp(10), 0, 0, 0)
-        }
-
-        topBar.addView(
-            statusText,
-            LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            )
-        )
-
-        root.addView(
-            topBar,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP
-            )
-        )
-
-        // CONTROL PANEL
-
+        // MENU PANEL: all camera, audio and YouTube controls stay inside this panel.
         controlsScroll = ScrollView(this).apply {
             isFillViewport = false
-            setBackgroundColor(0xCC000000.toInt())
+            setBackground(GradientDrawable().apply {
+                setColor(0xF2182028.toInt())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0xFF00C8D7.toInt())
+            })
+            clipToPadding = false
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             isVerticalScrollBarEnabled = true
         }
-
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(6), dp(10), dp(8))
+            setPadding(dp(10), dp(8), dp(10), dp(12))
         }
 
-        val focusRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val panelHeading = TextView(this).apply {
+            text = "ASMR LIVE STUDIO  •  CONTROL PANEL"
+            setTextColor(0xFF53E7F0.toInt())
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(10))
         }
+        controls.addView(panelHeading)
 
+        // Audio visualizer is shown in the menu, not over the camera preview.
+        controls.addView(visualContainer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(88)
+        ).apply { bottomMargin = dp(8) })
+
+        val focusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val lockButton = Button(this).apply {
             text = "FOCUS + AE LOCK"
-            setOnClickListener {
-                focusAt(
-                    previewView.width / 2f,
-                    previewView.height / 2f
-                )
-            }
+            setOnClickListener { focusAt(previewView.width / 2f, previewView.height / 2f) }
         }
-
         val autoButton = Button(this).apply {
-            text = "AUTO"
+            text = "AUTO FOCUS"
             setOnClickListener {
-
-                camera?.cameraControl
-                    ?.cancelFocusAndMetering()
-
-                camera?.cameraControl
-                    ?.setExposureCompensationIndex(0)
-
+                camera?.cameraControl?.cancelFocusAndMetering()
+                camera?.cameraControl?.setExposureCompensationIndex(0)
                 focusCircle.resetFocusIndicator()
-
-                statusText.text =
-                    "AUTO FOCUS + AUTO EXPOSURE"
-
+                statusText.text = "AUTO FOCUS + AUTO EXPOSURE"
                 showMessage("Automatic camera mode enabled")
             }
         }
-
-        focusRow.addView(
-            lockButton,
-            LinearLayout.LayoutParams(0, dp(44), 1f)
-        )
-
-        focusRow.addView(
-            autoButton,
-            LinearLayout.LayoutParams(0, dp(44), 1f)
-        )
-
+        focusRow.addView(lockButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        focusRow.addView(autoButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         controls.addView(focusRow)
 
         val audioTitle = TextView(this).apply {
             text = "MICROPHONE & ASMR AUDIO"
-            setTextColor(Color.WHITE)
-            textSize = 16f
+            setTextColor(Color.WHITE); textSize = 16f
             setPadding(0, dp(10), 0, dp(4))
         }
-
         controls.addView(audioTitle)
-
         val audioButton = Button(this).apply {
             text = "MIC / AUDIO SETTINGS"
-            setOnClickListener {
-                showAudioSettings()
-            }
+            setOnClickListener { showAudioSettings() }
         }
-
-        controls.addView(
-            audioButton,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(44)
-            )
-        )
-
+        controls.addView(audioButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
         val micSelectButton = Button(this).apply {
             text = "SELECT MICROPHONE"
-            setOnClickListener {
-                showMicrophoneSelector()
-            }
+            setOnClickListener { showMicrophoneSelector() }
         }
-
-        controls.addView(
-            micSelectButton,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(44)
-            )
-        )
+        controls.addView(micSelectButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
 
         muteButton = Button(this).apply {
             text = "MUTE MICROPHONE"
@@ -492,153 +359,111 @@ class MainActivity : AppCompatActivity() {
                 showMessage(if (audioMuted) "Microphone muted" else "Microphone unmuted")
             }
         }
-        controls.addView(
-            muteButton,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(44)
-            )
-        )
+        controls.addView(muteButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
 
         val youtubeTitle = TextView(this).apply {
-            text = "YOUTUBE LIVE STUDIO"
-            setTextColor(Color.WHITE)
-            textSize = 16f
+            text = "YOUTUBE LIVE"
+            setTextColor(Color.WHITE); textSize = 16f
             setPadding(0, dp(10), 0, dp(4))
         }
-
         controls.addView(youtubeTitle)
-
         youtubeStatus = TextView(this).apply {
             text = "YouTube: Not Connected"
-            setTextColor(Color.WHITE)
-            textSize = 13f
+            setTextColor(Color.WHITE); textSize = 13f
         }
-
         controls.addView(youtubeStatus)
-
         youtubeButton = Button(this).apply {
-            text = "YOUTUBE"
+            text = "CONNECT YOUTUBE"
             setOnClickListener {
-                if (youtubeAccessToken.isNullOrEmpty()) {
-                    connectYouTube()
-                } else {
-                    showCreateLiveDialog()
-                }
+                if (youtubeAccessToken.isNullOrEmpty()) connectYouTube()
+                else showCreateLiveDialog()
             }
         }
-
-        controls.addView(
-            youtubeButton,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(44)
-            )
-        )
-
+        controls.addView(youtubeButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
         monitorButton = Button(this).apply {
             text = "LIVE CHAT / VIEWERS"
             isEnabled = false
-            setOnClickListener {
-                showLiveMonitor()
+            setOnClickListener { showLiveMonitor() }
+        }
+        controls.addView(monitorButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
+
+        val hideControlsButton = Button(this).apply {
+            text = "HIDE CONTROLS"
+            setOnClickListener { setControlsVisible(false) }
+        }
+        controls.addView(hideControlsButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ).apply { topMargin = dp(8) })
+
+        controlsScroll.addView(controls, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        val screenHeight = resources.displayMetrics.heightPixels
+        val panelHeight = minOf(dp(440), (screenHeight * 0.62f).toInt())
+        root.addView(controlsScroll, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, panelHeight,
+            Gravity.BOTTOM
+        ).apply {
+            leftMargin = dp(8); rightMargin = dp(8)
+            bottomMargin = dp(64)
+        })
+
+        // Fixed bottom action buttons, outside the menu panel.
+        menuButton = Button(this).apply {
+            text = "MENU"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(0xFF007C87.toInt())
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), 0xFFB7FAFF.toInt())
             }
+            elevation = dp(8).toFloat()
+            setOnClickListener { setControlsVisible(!controlsVisible) }
         }
-
-        controls.addView(
-            monitorButton,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(44)
-            )
-        )
-
-        val liveButtonContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, dp(5))
-        }
+        root.addView(menuButton, FrameLayout.LayoutParams(
+            dp(88), dp(46), Gravity.BOTTOM or Gravity.START
+        ).apply { leftMargin = dp(10); bottomMargin = dp(10) })
 
         liveButton = Button(this).apply {
             text = "LIVE"
             textSize = 14f
             setTextColor(Color.WHITE)
             isEnabled = false
-        }
-
-        setLiveButtonColor(Color.RED)
-
-        liveButtonContainer.addView(
-            liveButton,
-            LinearLayout.LayoutParams(dp(68), dp(68))
-        )
-
-        liveButton.setOnClickListener {
-            if (isLiveStreaming) {
-                stopLiveStreaming()
-            } else if (!isConnecting) {
-                startLiveStreaming()
-            }
-        }
-
-        controls.addView(liveButtonContainer)
-
-        controlsScroll.addView(
-            controls,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        val screenHeight = resources.displayMetrics.heightPixels
-        val controlsHeight =
-            minOf(dp(340), (screenHeight * 0.50f).toInt())
-
-        root.addView(
-            controlsScroll,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                controlsHeight,
-                Gravity.BOTTOM
-            )
-        )
-
-        // MENU: FIXED BOTTOM-LEFT, ALWAYS VISIBLE
-
-        menuButton = Button(this).apply {
-            text = "MENU"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), 0, dp(10), 0)
-
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(0xEE006B75.toInt())
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.WHITE)
-            }
-
-            elevation = dp(8).toFloat()
-
             setOnClickListener {
-                // MENU always opens the complete settings panel.
-                setControlsVisible(true)
+                if (isLiveStreaming) stopLiveStreaming()
+                else if (!isConnecting) startLiveStreaming()
             }
         }
+        setLiveButtonColor(Color.RED)
+        root.addView(liveButton, FrameLayout.LayoutParams(
+            dp(88), dp(46), Gravity.BOTTOM or Gravity.END
+        ).apply { rightMargin = dp(10); bottomMargin = dp(10) })
 
-        root.addView(
-            menuButton,
-            FrameLayout.LayoutParams(
-                dp(82),
-                dp(42),
-                Gravity.BOTTOM or Gravity.START
-            ).apply {
-                leftMargin = dp(10)
-                bottomMargin = dp(12)
+        statusText = TextView(this).apply {
+            text = "CAMERA STARTING..."
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = GradientDrawable().apply {
+                setColor(0xAA000000.toInt())
+                cornerRadius = dp(8).toFloat()
             }
-        )
+        }
+        root.addView(statusText, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
+        ).apply { leftMargin = dp(10); topMargin = dp(8) })
 
         setContentView(root)
+        setControlsVisible(false)
     }
 
     // PREVIEW VIEWER COUNT
@@ -725,37 +550,14 @@ class MainActivity : AppCompatActivity() {
     // HIDE / SHOW CONTROLS
 
     private fun setControlsVisible(visible: Boolean) {
-
         controlsVisible = visible
-
-        // Top bar always remains available.
-        topBar.visibility = View.VISIBLE
-
-        // Show or hide the complete settings panel.
-        controlsScroll.visibility =
-            if (visible) View.VISIBLE else View.GONE
-
-        // Hide the complete visual background too.
-        visualContainer.visibility =
-            if (visible) View.VISIBLE else View.GONE
-
-        if (!visible) {
-            focusCircle.resetFocusIndicator()
-            focusCircle.visibility = View.GONE
-        }
-
-        val hideButton =
-            topBar.getChildAt(0) as? Button
-
-        hideButton?.text =
-            if (visible) "HIDE" else "SHOW"
-
-        // MENU remains at the same bottom-left position.
+        controlsScroll.visibility = if (visible) View.VISIBLE else View.GONE
+        menuButton.text = if (visible) "CLOSE MENU" else "MENU"
         menuButton.visibility = View.VISIBLE
+        liveButton.visibility = View.VISIBLE
+        if (!visible) focusCircle.resetFocusIndicator()
         menuButton.bringToFront()
-
-        // Keep top bar above preview.
-        topBar.bringToFront()
+        liveButton.bringToFront()
     }
 
     // STREAM SETUP
