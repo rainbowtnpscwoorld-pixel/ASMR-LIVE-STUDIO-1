@@ -1,3 +1,4 @@
+
 name: Build ASMR Live Studio
 
 on:
@@ -8,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,7 +46,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleDebug
+          gradle assembleDebug --stacktrace --info
           if [ -f app/release-key.jks ]; then
             gradle assembleRelease
           fi
