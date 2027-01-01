@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
 import android.graphics.Canvas
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
@@ -71,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var muteButton: Button
 
     private lateinit var previewViewerCount: TextView
+    private lateinit var liveChatOverlay: TextView
 
     private var previewViewerPolling = false
     private var previewViewerRequestRunning = false
@@ -240,11 +242,9 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(14), dp(9), dp(14), dp(9))
-            background = GradientDrawable().apply {
-                setColor(0xDD000000.toInt())
-                cornerRadius = dp(10).toFloat()
-            }
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setShadowLayer(dp(3).toFloat(), 0f, 0f, Color.BLACK)
+            background = null
             visibility = View.GONE
         }
         previewContainer.addView(previewViewerCount, FrameLayout.LayoutParams(
@@ -252,11 +252,25 @@ class MainActivity : AppCompatActivity() {
             Gravity.TOP or Gravity.END
         ).apply { topMargin = dp(12); rightMargin = dp(10) })
 
+        liveChatOverlay = TextView(this).apply {
+            text = ""
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            maxLines = 5
+            setShadowLayer(dp(3).toFloat(), 0f, 0f, Color.BLACK)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = null
+            visibility = View.GONE
+        }
+        previewContainer.addView(liveChatOverlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(124), Gravity.TOP or Gravity.START
+        ).apply { topMargin = dp(42); leftMargin = dp(8); rightMargin = dp(8) })
+
         visualContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(3), dp(8), dp(3))
-            setBackgroundColor(0x55000000)
+            setBackgroundColor(Color.TRANSPARENT)
         }
         waveformView = AudioWaveformView(this)
         spectrumView = AudioSpectrumView(this)
@@ -305,10 +319,11 @@ class MainActivity : AppCompatActivity() {
         }
         controls.addView(panelHeading)
 
-        // Audio visualizer is shown in the menu, not over the camera preview.
-        controls.addView(visualContainer, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(88)
-        ).apply { bottomMargin = dp(8) })
+        // Audio visualizer is a transparent live-only overlay over the camera preview.
+        visualContainer.visibility = View.GONE
+        previewContainer.addView(visualContainer, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(86), Gravity.BOTTOM
+        ).apply { leftMargin = dp(10); rightMargin = dp(10); bottomMargin = dp(76) })
 
         val focusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val lockButton = Button(this).apply {
@@ -350,18 +365,6 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
         ))
 
-        muteButton = Button(this).apply {
-            text = "MUTE MICROPHONE"
-            setOnClickListener {
-                audioMuted = !audioMuted
-                audioDspEffect?.muted = audioMuted
-                text = if (audioMuted) "UNMUTE MICROPHONE" else "MUTE MICROPHONE"
-                showMessage(if (audioMuted) "Microphone muted" else "Microphone unmuted")
-            }
-        }
-        controls.addView(muteButton, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
-        ))
 
         val youtubeTitle = TextView(this).apply {
             text = "YOUTUBE LIVE"
@@ -433,9 +436,17 @@ class MainActivity : AppCompatActivity() {
 
         liveButton = Button(this).apply {
             text = "LIVE"
-            textSize = 14f
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
+            isAllCaps = false
             isEnabled = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.RED)
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(10).toFloat()
             setOnClickListener {
                 if (isLiveStreaming) stopLiveStreaming()
                 else if (!isConnecting) startLiveStreaming()
@@ -443,8 +454,37 @@ class MainActivity : AppCompatActivity() {
         }
         setLiveButtonColor(Color.RED)
         root.addView(liveButton, FrameLayout.LayoutParams(
-            dp(88), dp(46), Gravity.BOTTOM or Gravity.END
-        ).apply { rightMargin = dp(10); bottomMargin = dp(10) })
+            dp(66), dp(66), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { bottomMargin = dp(10) })
+
+        muteButton = Button(this).apply {
+            text = "🎙"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            isAllCaps = false
+            contentDescription = "Mute microphone"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF087F8C.toInt())
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(10).toFloat()
+            setOnClickListener {
+                audioMuted = !audioMuted
+                audioDspEffect?.muted = audioMuted
+                text = if (audioMuted) "🔇" else "🎙"
+                contentDescription = if (audioMuted) "Unmute microphone" else "Mute microphone"
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (audioMuted) 0xFFB3261E.toInt() else 0xFF087F8C.toInt())
+                    setStroke(dp(2), Color.WHITE)
+                }
+                showMessage(if (audioMuted) "Microphone muted" else "Microphone unmuted")
+            }
+        }
+        root.addView(muteButton, FrameLayout.LayoutParams(
+            dp(58), dp(58), Gravity.BOTTOM or Gravity.END
+        ).apply { rightMargin = dp(12); bottomMargin = dp(14) })
 
         statusText = TextView(this).apply {
             text = "CAMERA STARTING..."
@@ -545,6 +585,8 @@ class MainActivity : AppCompatActivity() {
         if (::previewViewerCount.isInitialized) {
             previewViewerCount.visibility = View.GONE
         }
+        if (::visualContainer.isInitialized) visualContainer.visibility = View.GONE
+        if (::liveChatOverlay.isInitialized) liveChatOverlay.visibility = View.GONE
     }
 
     // HIDE / SHOW CONTROLS
@@ -555,9 +597,11 @@ class MainActivity : AppCompatActivity() {
         menuButton.text = if (visible) "CLOSE MENU" else "MENU"
         menuButton.visibility = View.VISIBLE
         liveButton.visibility = View.VISIBLE
+        muteButton.visibility = View.VISIBLE
         if (!visible) focusCircle.resetFocusIndicator()
         menuButton.bringToFront()
         liveButton.bringToFront()
+        muteButton.bringToFront()
     }
 
     // STREAM SETUP
@@ -595,6 +639,11 @@ class MainActivity : AppCompatActivity() {
 
                         monitorButton.isEnabled = true
                         startPreviewViewerCount()
+                        visualContainer.visibility = View.VISIBLE
+                        liveChatOverlay.visibility = View.VISIBLE
+                        chatMessagesView = liveChatOverlay
+                        viewerCountView = previewViewerCount
+                        startLiveMonitor()
 
                         showMessage(
                             "RTMP connected. Check YouTube Studio."
@@ -719,7 +768,7 @@ class MainActivity : AppCompatActivity() {
 
             audioDspEffect = dsp
             dsp.muted = audioMuted
-            muteButton.text = if (audioMuted) "UNMUTE MICROPHONE" else "MUTE MICROPHONE"
+            muteButton.text = if (audioMuted) "🔇" else "🎙"
             mic.setAudioEffect(dsp)
 
             val stream = RtmpStream(
@@ -1372,6 +1421,30 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(4))
         }
         layout.addView(thumbnailLabel)
+        val previewThumbButton = Button(this).apply {
+            text = "PREVIEW / CHANGE SELECTED THUMBNAIL"
+            setOnClickListener {
+                val uri = selectedThumbnailUri
+                if (uri == null) {
+                    showMessage("Select a thumbnail first")
+                } else {
+                    val image = ImageView(this@MainActivity).apply {
+                        setImageURI(uri)
+                        adjustViewBounds = true
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("THUMBNAIL PREVIEW")
+                        .setView(image)
+                        .setPositiveButton("CHANGE IMAGE") { _, _ -> thumbnailPicker.launch("image/*") }
+                        .setNegativeButton("CLOSE", null)
+                        .show()
+                }
+            }
+        }
+        layout.addView(previewThumbButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Create YouTube Live")
@@ -1612,6 +1685,36 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    // Decode and compress selected JPG/PNG into a YouTube-safe JPEG under 2 MB.
+    private fun createYouTubeThumbnailBytes(uri: Uri): ByteArray {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: throw IOException("Cannot read selected thumbnail")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Invalid image")
+
+        var sample = 1
+        while (bounds.outWidth / sample > 1920 || bounds.outHeight / sample > 1080) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 }
+        val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IOException("Cannot decode selected thumbnail")
+        try {
+            var quality = 92
+            var bytes: ByteArray
+            do {
+                val output = ByteArrayOutputStream()
+                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, output)) {
+                    throw IOException("Thumbnail compression failed")
+                }
+                bytes = output.toByteArray()
+                quality -= 7
+            } while (bytes.size > 1_950_000 && quality >= 45)
+            if (bytes.size > 2 * 1024 * 1024) throw IOException("Could not compress thumbnail below 2 MB")
+            return bytes
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     // UPLOAD THUMBNAIL TO YOUTUBE
 
     private fun uploadYouTubeThumbnail(
@@ -1620,22 +1723,8 @@ class MainActivity : AppCompatActivity() {
         token: String
     ) {
 
-        val mimeType = contentResolver.getType(uri)
-            ?: throw IOException("Cannot identify image type")
-
-        if (mimeType != "image/jpeg" && mimeType != "image/png") {
-            throw IOException("Choose a JPG or PNG image")
-        }
-
-        val imageBytes = contentResolver.openInputStream(uri)?.use { input ->
-            val output = ByteArrayOutputStream()
-            input.copyTo(output)
-            output.toByteArray()
-        } ?: throw IOException("Cannot read selected image")
-
-        if (imageBytes.size > 2 * 1024 * 1024) {
-            throw IOException("Thumbnail must be 2 MB or smaller")
-        }
+        val mimeType = "image/jpeg"
+        val imageBytes = createYouTubeThumbnailBytes(uri)
 
         val boundary = "----ASMRLiveStudio${UUID.randomUUID()}"
 
@@ -1718,94 +1807,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     // LIVE CHAT AND VIEWER MONITOR
-
+    // Chat and viewer information are displayed directly over the camera preview while LIVE is active.
     private fun showLiveMonitor() {
-
-        if (youtubeAccessToken.isNullOrEmpty() ||
-            liveBroadcastId.isNullOrEmpty()
-        ) {
-            showMessage("Create a YouTube Live Event first")
-            return
-        }
-
         if (!isLiveStreaming) {
-            showMessage(
-                "Start the LIVE stream first. Chat and viewer information may appear after YouTube makes the broadcast live."
-            )
-            return
+            showMessage("Start LIVE to show viewer count and chat over the camera preview")
+        } else {
+            showMessage("Live chat and viewer count are displayed on the live screen")
+            liveChatOverlay.visibility = View.VISIBLE
         }
-
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(8))
-        }
-
-        viewerCountView = TextView(this).apply {
-            text = "Viewers: Checking..."
-            setTextColor(Color.BLACK)
-            textSize = 18f
-            setPadding(0, 0, 0, dp(10))
-        }
-
-        layout.addView(viewerCountView)
-
-        val chatHeading = TextView(this).apply {
-            text = "LIVE CHAT"
-            setTextColor(Color.BLACK)
-            textSize = 16f
-            setPadding(0, dp(4), 0, dp(5))
-        }
-
-        layout.addView(chatHeading)
-
-        chatMessagesView = TextView(this).apply {
-            text = "Connecting to YouTube Live Chat..."
-            setTextColor(Color.BLACK)
-            textSize = 14f
-            setTextIsSelectable(true)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }
-
-        val chatScroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(
-                chatMessagesView,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
-
-        layout.addView(
-            chatScroll,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(300)
-            )
-        )
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("YOUTUBE LIVE MONITOR")
-            .setView(layout)
-            .setPositiveButton("CLOSE", null)
-            .create()
-
-        monitorDialog = dialog
-
-        dialog.setOnDismissListener {
-            liveMonitorRunning = false
-            mainHandler.removeCallbacks(chatPollRunnable)
-            mainHandler.removeCallbacks(viewerPollRunnable)
-            monitorDialog = null
-            chatMessagesView = null
-            viewerCountView = null
-            chatNextPageToken = null
-            liveChatId = null
-        }
-
-        dialog.show()
-        startLiveMonitor()
     }
 
     private fun startLiveMonitor() {
