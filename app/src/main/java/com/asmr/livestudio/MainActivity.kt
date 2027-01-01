@@ -69,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var waveformView: AudioWaveformView
     private lateinit var spectrumView: AudioSpectrumView
     private lateinit var monitorButton: Button
+    private lateinit var viewerToggleButton: Button
+    private lateinit var chatToggleButton: Button
     private lateinit var muteButton: Button
 
     private lateinit var previewViewerCount: TextView
@@ -122,6 +124,23 @@ class MainActivity : AppCompatActivity() {
     private var viewerCountView: TextView? = null
     private val chatLines = ArrayDeque<String>()
     private var lastViewerRefreshAt = 0L
+    private val monitorPreferences by lazy {
+        getSharedPreferences("asmr_live_monitor_preferences", Context.MODE_PRIVATE)
+    }
+    private var monitorQuotaBlocked = false
+    private var viewerRequestRunning = false
+    private var chatRequestRunning = false
+    private var chatIdRequestRunning = false
+
+    private fun isViewerCountEnabled(): Boolean =
+        monitorPreferences.getBoolean("viewer_count_enabled", false)
+
+    private fun isLiveChatEnabled(): Boolean =
+        monitorPreferences.getBoolean("live_chat_enabled", false)
+
+    private fun saveMonitorPreference(key: String, enabled: Boolean) {
+        monitorPreferences.edit().putBoolean(key, enabled).apply()
+    }
 
     private val youtubeScope =
         "https://www.googleapis.com/auth/youtube"
@@ -395,6 +414,29 @@ class MainActivity : AppCompatActivity() {
         controls.addView(monitorButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
         ))
+        viewerToggleButton = Button(this).apply {
+            setOnClickListener {
+                val enabled = !isViewerCountEnabled()
+                saveMonitorPreference("viewer_count_enabled", enabled)
+                updateMonitorToggleLabels()
+                if (liveMonitorRunning) syncLiveMonitorFeatures()
+            }
+        }
+        controls.addView(viewerToggleButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
+        chatToggleButton = Button(this).apply {
+            setOnClickListener {
+                val enabled = !isLiveChatEnabled()
+                saveMonitorPreference("live_chat_enabled", enabled)
+                updateMonitorToggleLabels()
+                if (liveMonitorRunning) syncLiveMonitorFeatures()
+            }
+        }
+        controls.addView(chatToggleButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ))
+        updateMonitorToggleLabels()
 
         val hideControlsButton = Button(this).apply {
             text = "HIDE CONTROLS"
@@ -506,85 +548,27 @@ class MainActivity : AppCompatActivity() {
         setControlsVisible(false)
     }
 
-    // PREVIEW VIEWER COUNT
+    // PREVIEW VIEWER COUNT - actual polling is controlled by the independent monitor switch.
 
     private fun startPreviewViewerCount() {
-        stopPreviewViewerCount()
-        previewViewerPolling = true
-        previewViewerCount.visibility = View.VISIBLE
-        previewViewerCount.text = "LIVE  |  Viewers: Checking..."
-        refreshPreviewViewerCount()
+        if (::previewViewerCount.isInitialized) {
+            previewViewerCount.text = "LIVE  |  Viewers: --"
+            previewViewerCount.visibility = if (isViewerCountEnabled()) View.VISIBLE else View.GONE
+        }
     }
 
     private fun refreshPreviewViewerCount() {
-
-        if (!previewViewerPolling) return
-        if (previewViewerRequestRunning) return
-
-        val token = youtubeAccessToken
-        val broadcastId = liveBroadcastId
-
-        if (token.isNullOrEmpty() || broadcastId.isNullOrEmpty()) {
-            previewViewerCount.text = "LIVE  |  Viewers: --"
-            schedulePreviewViewerRefresh()
-            return
-        }
-
-        previewViewerRequestRunning = true
-
-        Thread {
-            var viewerText = "LIVE  |  Viewers: --"
-
-            try {
-                val url =
-                    "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
-                    "?part=statistics&id=${encode(broadcastId)}"
-
-                val json = apiGet(url, token)
-                val items = json.optJSONArray("items") ?: JSONArray()
-
-                if (items.length() > 0) {
-                    val stats = items.getJSONObject(0)
-                        .optJSONObject("statistics")
-
-                    val viewers = stats
-                        ?.optString("concurrentViewers")
-                        ?.takeIf {
-                            !it.isNullOrBlank() && it != "null"
-                        }
-
-                    if (viewers != null) {
-                        viewerText = "LIVE  |  Viewers: $viewers"
-                    }
-                }
-            } catch (_: Exception) {
-                viewerText = "LIVE  |  Viewers: --"
-            }
-
-            runOnUiThread {
-                previewViewerRequestRunning = false
-
-                if (previewViewerPolling) {
-                    previewViewerCount.text = viewerText
-                    schedulePreviewViewerRefresh()
-                }
-            }
-        }.start()
+        // Kept as a no-op compatibility hook. Viewer polling is handled once, every 60 seconds.
     }
 
     private fun schedulePreviewViewerRefresh() {
-        if (!previewViewerPolling) return
-        mainHandler.removeCallbacks(previewViewerRunnable)
-        mainHandler.postDelayed(previewViewerRunnable, 3000L)
+        // No separate preview polling: avoids duplicate API requests.
     }
 
     private fun stopPreviewViewerCount() {
         previewViewerPolling = false
         mainHandler.removeCallbacks(previewViewerRunnable)
-
-        if (::previewViewerCount.isInitialized) {
-            previewViewerCount.visibility = View.GONE
-        }
+        if (::previewViewerCount.isInitialized) previewViewerCount.visibility = View.GONE
         if (::visualContainer.isInitialized) visualContainer.visibility = View.GONE
         if (::liveChatOverlay.isInitialized) liveChatOverlay.visibility = View.GONE
     }
@@ -638,9 +622,7 @@ class MainActivity : AppCompatActivity() {
                             "RTMP CONNECTED - CHECK YOUTUBE"
 
                         monitorButton.isEnabled = true
-                        startPreviewViewerCount()
                         visualContainer.visibility = View.VISIBLE
-                        liveChatOverlay.visibility = View.VISIBLE
                         chatMessagesView = liveChatOverlay
                         viewerCountView = previewViewerCount
                         startLiveMonitor()
@@ -1807,221 +1789,150 @@ class MainActivity : AppCompatActivity() {
     }
 
     // LIVE CHAT AND VIEWER MONITOR
-    // Chat and viewer information are displayed directly over the camera preview while LIVE is active.
-    private fun showLiveMonitor() {
-        if (!isLiveStreaming) {
-            showMessage("Start LIVE to show viewer count and chat over the camera preview")
-        } else {
-            showMessage("Live chat and viewer count are displayed on the live screen")
-            liveChatOverlay.visibility = View.VISIBLE
+    // Each feature has its own persisted switch and its own polling loop.
+
+    private fun updateMonitorToggleLabels() {
+        if (::viewerToggleButton.isInitialized) {
+            viewerToggleButton.text = if (isViewerCountEnabled())
+                "VIEWER COUNT: ON (60 SEC)" else "VIEWER COUNT: OFF"
+        }
+        if (::chatToggleButton.isInitialized) {
+            chatToggleButton.text = if (isLiveChatEnabled())
+                "LIVE CHAT: ON" else "LIVE CHAT: OFF"
         }
     }
 
+    private fun showLiveMonitor() {
+        if (!isLiveStreaming) {
+            showMessage("Start LIVE to use Viewer Count and Live Chat")
+            return
+        }
+        syncLiveMonitorFeatures()
+        showMessage("Viewer Count and Live Chat can be controlled separately in the menu")
+    }
+
     private fun startLiveMonitor() {
-
         if (liveMonitorRunning) return
-
         liveMonitorRunning = true
+        monitorQuotaBlocked = false
         chatNextPageToken = null
         liveChatId = null
         chatPollingIntervalMs = 5000L
         chatLines.clear()
         lastViewerRefreshAt = 0L
-
-        mainHandler.post {
-            chatMessagesView?.text = "Finding live chat..."
-            viewerCountView?.text = "Viewers: Checking..."
-        }
-
-        fetchLiveChatIdAndUpdate()
+        viewerRequestRunning = false
+        chatRequestRunning = false
+        chatIdRequestRunning = false
+        syncLiveMonitorFeatures()
     }
 
-    private fun fetchLiveChatIdAndUpdate() {
+    private fun syncLiveMonitorFeatures() {
+        if (!liveMonitorRunning) return
+        mainHandler.removeCallbacks(chatPollRunnable)
+        mainHandler.removeCallbacks(viewerPollRunnable)
+        mainHandler.removeCallbacks(chatIdLookupRunnable)
 
+        if (isViewerCountEnabled()) {
+            previewViewerCount.visibility = View.VISIBLE
+            previewViewerCount.text = "LIVE  |  Viewers: Checking..."
+            if (!monitorQuotaBlocked) fetchViewerCount()
+        } else {
+            previewViewerCount.visibility = View.GONE
+        }
+
+        if (isLiveChatEnabled()) {
+            liveChatOverlay.visibility = View.VISIBLE
+            chatMessagesView = liveChatOverlay
+            liveChatOverlay.text = "Connecting to Live Chat..."
+            if (!monitorQuotaBlocked) {
+                if (liveChatId.isNullOrEmpty()) fetchLiveChatIdOnly()
+                else scheduleChatPoll(0L)
+            }
+        } else {
+            liveChatOverlay.visibility = View.GONE
+            liveChatOverlay.text = ""
+            liveChatId = null
+            chatNextPageToken = null
+        }
+        updateMonitorToggleLabels()
+    }
+
+    private fun fetchLiveChatIdOnly() {
+        if (!liveMonitorRunning || !isLiveChatEnabled() || monitorQuotaBlocked || chatIdRequestRunning) return
         val token = youtubeAccessToken ?: return
         val broadcastId = liveBroadcastId ?: return
-
+        chatIdRequestRunning = true
         Thread {
             try {
-
-                val url =
-                    "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
-                    "?part=snippet,statistics&id=${encode(broadcastId)}"
-
+                val url = "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
+                    "?part=snippet&id=${encode(broadcastId)}"
                 val json = apiGet(url, token)
                 val items = json.optJSONArray("items") ?: JSONArray()
-
-                if (items.length() == 0) {
-                    throw IOException(
-                        "YouTube has not returned this broadcast yet"
-                    )
-                }
-
-                val item = items.getJSONObject(0)
-                val snippet = item.optJSONObject("snippet")
-
-                val chatId = snippet?.optString("liveChatId")
-                    ?.takeIf {
-                        !it.isNullOrBlank() && it != "null"
-                    }
-
-                val stats = item.optJSONObject("statistics")
-
-                val viewers = stats?.optString("concurrentViewers")
-                    ?.takeIf {
-                        !it.isNullOrBlank() && it != "null"
-                    }
-
+                val chatId = if (items.length() > 0) {
+                    items.getJSONObject(0).optJSONObject("snippet")?.optString("liveChatId")
+                        ?.takeIf { !it.isNullOrBlank() && it != "null" }
+                } else null
                 runOnUiThread {
-
-                    if (!liveMonitorRunning) return@runOnUiThread
-
-                    if (viewers != null) {
-                        viewerCountView?.text = "Viewers: $viewers"
-                    } else {
-                        viewerCountView?.text =
-                            "Viewers: Not available yet"
-                    }
-
+                    chatIdRequestRunning = false
+                    if (!liveMonitorRunning || !isLiveChatEnabled() || monitorQuotaBlocked) return@runOnUiThread
                     if (chatId != null) {
                         liveChatId = chatId
-                        chatMessagesView?.text =
-                            "Live Chat connected. Waiting for messages..."
+                        liveChatOverlay.text = "Live Chat connected. Waiting for messages..."
                         scheduleChatPoll(0L)
                     } else {
-                        chatMessagesView?.text =
-                            "Live Chat is not available yet. It may appear after YouTube changes the broadcast to LIVE."
-                        scheduleChatPoll(15000L)
+                        liveChatOverlay.text = "Live Chat is not available yet. Checking again..."
+                        mainHandler.postDelayed(chatIdLookupRunnable, 30000L)
                     }
-
-                    lastViewerRefreshAt = System.currentTimeMillis()
-                    scheduleViewerRefresh()
                 }
-
             } catch (e: Exception) {
-
                 runOnUiThread {
-                    if (liveMonitorRunning) {
-                        chatMessagesView?.text =
-                            "Monitor error: ${e.message}\nRetrying..."
-                        scheduleChatPoll(15000L)
-                        scheduleViewerRefresh()
+                    chatIdRequestRunning = false
+                    if (liveMonitorRunning && isLiveChatEnabled()) {
+                        if (isQuotaExceeded(e)) blockMonitorForQuota(e)
+                        else {
+                            liveChatOverlay.text = "Chat connection error. Retrying in 60 seconds..."
+                            mainHandler.postDelayed(chatIdLookupRunnable, 60000L)
+                        }
                     }
                 }
             }
         }.start()
     }
 
-    private fun scheduleChatPoll(delayMs: Long) {
+    private val chatIdLookupRunnable = Runnable { fetchLiveChatIdOnly() }
 
-        if (!liveMonitorRunning) return
-
-        mainHandler.removeCallbacks(chatPollRunnable)
-
-        mainHandler.postDelayed(
-            chatPollRunnable,
-            delayMs.coerceAtLeast(0L)
-        )
-    }
-
-    private val chatPollRunnable = Runnable {
-
-        if (!liveMonitorRunning) return@Runnable
-
-        val chatId = liveChatId
-        val token = youtubeAccessToken
-
-        if (chatId == null || token == null) {
-            fetchLiveChatIdAndUpdate()
-            return@Runnable
-        }
-
+    private fun fetchViewerCount() {
+        if (!liveMonitorRunning || !isViewerCountEnabled() || monitorQuotaBlocked || viewerRequestRunning) return
+        val token = youtubeAccessToken ?: return
+        val broadcastId = liveBroadcastId ?: return
+        viewerRequestRunning = true
         Thread {
             try {
-
-                val urlBuilder = StringBuilder(
-                    "https://www.googleapis.com/youtube/v3/liveChat/messages" +
-                    "?part=snippet,authorDetails" +
-                    "&liveChatId=${encode(chatId)}" +
-                    "&maxResults=200"
-                )
-
-                val pageToken = chatNextPageToken
-
-                if (!pageToken.isNullOrEmpty()) {
-                    urlBuilder.append(
-                        "&pageToken=${encode(pageToken)}"
-                    )
-                }
-
-                val json = apiGet(urlBuilder.toString(), token)
+                val url = "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
+                    "?part=statistics&id=${encode(broadcastId)}"
+                val json = apiGet(url, token)
                 val items = json.optJSONArray("items") ?: JSONArray()
-                val newLines = mutableListOf<String>()
-
-                for (i in 0 until items.length()) {
-
-                    val item = items.optJSONObject(i) ?: continue
-
-                    val author = item.optJSONObject("authorDetails")
-                        ?.optString("displayName", "Viewer") ?: "Viewer"
-
-                    val message = item.optJSONObject("snippet")
-                        ?.optString("displayMessage", "") ?: ""
-
-                    if (message.isNotBlank()) {
-                        newLines.add("$author: $message")
-                    }
-                }
-
-                val nextToken = json.optString("nextPageToken")
-                    .takeIf {
-                        it.isNotBlank() && it != "null"
-                    }
-
-                val interval = json.optLong(
-                    "pollingIntervalMillis",
-                    5000L
-                ).coerceIn(1000L, 60000L)
-
+                val viewers = if (items.length() > 0) {
+                    items.getJSONObject(0).optJSONObject("statistics")?.optString("concurrentViewers")
+                        ?.takeIf { !it.isNullOrBlank() && it != "null" }
+                } else null
                 runOnUiThread {
-
-                    if (!liveMonitorRunning) return@runOnUiThread
-
-                    chatNextPageToken = nextToken
-                    chatPollingIntervalMs = interval
-
-                    newLines.forEach {
-                        chatLines.addLast(it)
-                    }
-
-                    while (chatLines.size > 100) {
-                        chatLines.removeFirst()
-                    }
-
-                    if (chatLines.isNotEmpty()) {
-                        chatMessagesView?.text =
-                            chatLines.joinToString("\n\n")
-                    } else if (
-                        chatMessagesView?.text
-                            ?.startsWith("Live Chat connected") != true
-                    ) {
-                        chatMessagesView?.text =
-                            "No chat messages yet."
-                    }
-
-                    scheduleChatPoll(chatPollingIntervalMs)
+                    viewerRequestRunning = false
+                    if (!liveMonitorRunning || !isViewerCountEnabled() || monitorQuotaBlocked) return@runOnUiThread
+                    previewViewerCount.text = viewers?.let { "LIVE  |  Viewers: $it" }
+                        ?: "LIVE  |  Viewers: Not available yet"
+                    lastViewerRefreshAt = System.currentTimeMillis()
+                    scheduleViewerRefresh()
                 }
-
             } catch (e: Exception) {
-
                 runOnUiThread {
-                    if (liveMonitorRunning) {
-                        chatMessagesView?.text =
-                            "Chat refresh error: ${e.message}\nWill retry."
-
-                        scheduleChatPoll(
-                            chatPollingIntervalMs.coerceAtLeast(5000L)
-                        )
+                    viewerRequestRunning = false
+                    if (liveMonitorRunning && isViewerCountEnabled()) {
+                        if (isQuotaExceeded(e)) blockMonitorForQuota(e)
+                        else {
+                            previewViewerCount.text = "LIVE  |  Viewers: Refresh failed"
+                            scheduleViewerRefresh()
+                        }
                     }
                 }
             }
@@ -2029,89 +1940,109 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleViewerRefresh() {
-
-        if (!liveMonitorRunning) return
-
+        if (!liveMonitorRunning || !isViewerCountEnabled() || monitorQuotaBlocked) return
         mainHandler.removeCallbacks(viewerPollRunnable)
-        mainHandler.postDelayed(viewerPollRunnable, 20000L)
+        mainHandler.postDelayed(viewerPollRunnable, 60000L)
     }
 
-    private val viewerPollRunnable = Runnable {
+    private val viewerPollRunnable = Runnable { fetchViewerCount() }
 
-        if (!liveMonitorRunning) return@Runnable
+    private fun scheduleChatPoll(delayMs: Long) {
+        if (!liveMonitorRunning || !isLiveChatEnabled() || monitorQuotaBlocked) return
+        mainHandler.removeCallbacks(chatPollRunnable)
+        mainHandler.postDelayed(chatPollRunnable, delayMs.coerceAtLeast(0L))
+    }
 
+    private val chatPollRunnable = Runnable {
+        if (!liveMonitorRunning || !isLiveChatEnabled() || monitorQuotaBlocked) return@Runnable
+        val chatId = liveChatId
         val token = youtubeAccessToken
-        val broadcastId = liveBroadcastId
-
-        if (token == null || broadcastId == null) {
+        if (chatId == null || token == null) {
+            fetchLiveChatIdOnly()
             return@Runnable
         }
-
+        if (chatRequestRunning) return@Runnable
+        chatRequestRunning = true
         Thread {
             try {
-
-                val url =
-                    "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
-                    "?part=statistics&id=${encode(broadcastId)}"
-
-                val json = apiGet(url, token)
+                val urlBuilder = StringBuilder(
+                    "https://www.googleapis.com/youtube/v3/liveChat/messages" +
+                        "?part=snippet,authorDetails&liveChatId=${encode(chatId)}&maxResults=200"
+                )
+                chatNextPageToken?.takeIf { it.isNotEmpty() }?.let {
+                    urlBuilder.append("&pageToken=${encode(it)}")
+                }
+                val json = apiGet(urlBuilder.toString(), token)
                 val items = json.optJSONArray("items") ?: JSONArray()
-
-                val viewerText = if (items.length() > 0) {
-
-                    val stats = items.getJSONObject(0)
-                        .optJSONObject("statistics")
-
-                    stats?.optString("concurrentViewers")
-                        ?.takeIf {
-                            !it.isNullOrBlank() && it != "null"
-                        }
-                        ?.let {
-                            "Viewers: $it"
-                        }
-                        ?: "Viewers: Not available yet"
-
-                } else {
-                    "Viewers: Not available yet"
+                val newLines = mutableListOf<String>()
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val author = item.optJSONObject("authorDetails")?.optString("displayName", "Viewer") ?: "Viewer"
+                    val message = item.optJSONObject("snippet")?.optString("displayMessage", "") ?: ""
+                    if (message.isNotBlank()) newLines.add("$author: $message")
                 }
-
+                val nextToken = json.optString("nextPageToken").takeIf { it.isNotBlank() && it != "null" }
+                // YouTube's pollingIntervalMillis is a minimum; never poll sooner than it.
+                val interval = json.optLong("pollingIntervalMillis", 5000L).coerceAtLeast(5000L)
                 runOnUiThread {
-                    if (liveMonitorRunning) {
-                        viewerCountView?.text = viewerText
-                        scheduleViewerRefresh()
-                    }
+                    chatRequestRunning = false
+                    if (!liveMonitorRunning || !isLiveChatEnabled() || monitorQuotaBlocked) return@runOnUiThread
+                    chatNextPageToken = nextToken
+                    newLines.forEach { chatLines.addLast(it) }
+                    while (chatLines.size > 100) chatLines.removeFirst()
+                    liveChatOverlay.text = if (chatLines.isNotEmpty()) chatLines.joinToString("\n\n")
+                        else "No chat messages yet."
+                    chatPollingIntervalMs = interval
+                    scheduleChatPoll(chatPollingIntervalMs)
                 }
-
             } catch (e: Exception) {
-
                 runOnUiThread {
-                    if (liveMonitorRunning) {
-                        viewerCountView?.text =
-                            "Viewers: Refresh failed"
-                        scheduleViewerRefresh()
+                    chatRequestRunning = false
+                    if (liveMonitorRunning && isLiveChatEnabled()) {
+                        if (isQuotaExceeded(e)) blockMonitorForQuota(e)
+                        else {
+                            liveChatOverlay.text = "Chat refresh failed. Retrying..."
+                            scheduleChatPoll(chatPollingIntervalMs.coerceAtLeast(60000L))
+                        }
                     }
                 }
             }
         }.start()
     }
 
-    private fun stopLiveMonitor() {
+    private fun isQuotaExceeded(error: Exception): Boolean {
+        val message = (error.message ?: "").lowercase()
+        return message.contains("quotaexceeded") || message.contains("dailylimitexceeded")
+    }
 
-        liveMonitorRunning = false
-
+    private fun blockMonitorForQuota(error: Exception) {
+        monitorQuotaBlocked = true
         mainHandler.removeCallbacks(chatPollRunnable)
         mainHandler.removeCallbacks(viewerPollRunnable)
+        mainHandler.removeCallbacks(chatIdLookupRunnable)
+        liveChatOverlay.text = "YouTube API quota exceeded. Chat and Viewer Count paused; stream continues."
+        previewViewerCount.text = "Viewer Count paused: API quota exceeded"
+        showMessage("YouTube API quota exceeded. Your live stream will continue.")
+    }
 
+    private fun stopLiveMonitor() {
+        liveMonitorRunning = false
+        monitorQuotaBlocked = false
+        mainHandler.removeCallbacks(chatPollRunnable)
+        mainHandler.removeCallbacks(viewerPollRunnable)
+        mainHandler.removeCallbacks(chatIdLookupRunnable)
         chatNextPageToken = null
         liveChatId = null
-
-        val dialogToClose = monitorDialog
-
-        monitorDialog = null
+        viewerRequestRunning = false
+        chatRequestRunning = false
+        chatIdRequestRunning = false
         chatMessagesView = null
         viewerCountView = null
-
-        dialogToClose?.dismiss()
+        if (::liveChatOverlay.isInitialized) {
+            liveChatOverlay.visibility = View.GONE
+            liveChatOverlay.text = ""
+        }
+        if (::previewViewerCount.isInitialized) previewViewerCount.visibility = View.GONE
     }
 
     // YOUTUBE API GET
